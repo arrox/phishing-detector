@@ -155,6 +155,158 @@ async def classify_simple() -> Dict[str, Any]:
                 "error": str(e)[:200]
             }
 
+# Advanced Security Analysis Functions
+def detect_typosquatting(sender_domain: str, content: str) -> List[str]:
+    """
+    Detect potential typosquatting domains and suspicious patterns.
+    Returns list of alerts/indicators found.
+    """
+    alerts = []
+    
+    # Common legitimate domains for comparison
+    legitimate_domains = {
+        'paypal.com', 'amazon.com', 'netflix.com', 'microsoft.com', 'google.com',
+        'apple.com', 'facebook.com', 'twitter.com', 'instagram.com', 'linkedin.com',
+        'ebay.com', 'spotify.com', 'adobe.com', 'dropbox.com', 'github.com',
+        'stackoverflow.com', 'reddit.com', 'zoom.us', 'salesforce.com'
+    }
+    
+    # Check for character substitution patterns
+    suspicious_patterns = {
+        'paypal': ['paypaI', 'paypaJ', 'payp4l', 'payp-al', 'pqypal', 'paypaI.com'],
+        'amazon': ['arnazon', 'amazom', 'amaz0n', 'amaozn', 'amazon-'],
+        'netflix': ['netfl1x', 'netfIix', 'netf1ix', 'netfIix', 'netflix-'],
+        'microsoft': ['microsft', 'mlcrosoft', 'micr0soft', 'microsoft-'],
+        'google': ['goog1e', 'googIe', 'g00gle', 'googlel', 'google-'],
+        'apple': ['appIe', 'app1e', 'appl3', 'apple-', 'applle'],
+        'facebook': ['faceb00k', 'facebbok', 'face-book', 'facebook-'],
+        'github': ['glthub', 'github-', 'gith4b', 'githulb']
+    }
+    
+    domain_lower = sender_domain.lower()
+    
+    # Check for exact suspicious patterns
+    for legit, variations in suspicious_patterns.items():
+        if any(var in domain_lower for var in variations):
+            alerts.append(f"Posible typosquatting de {legit}.com detectado en dominio")
+    
+    # Check for domain-content mismatch
+    content_lower = content.lower()
+    
+    # Organizations mentioned vs actual domain
+    org_mentions = {
+        'paypal': ['paypal', 'cuenta paypal', 'pago paypal'],
+        'amazon': ['amazon', 'pedido amazon', 'compra amazon'],
+        'netflix': ['netflix', 'suscripción netflix', 'cuenta netflix'],
+        'microsoft': ['microsoft', 'office 365', 'outlook', 'windows'],
+        'google': ['google', 'gmail', 'cuenta google', 'google drive'],
+        'apple': ['apple', 'icloud', 'app store', 'itunes', 'apple id'],
+        'facebook': ['facebook', 'meta', 'cuenta facebook'],
+        'github': ['github', 'repositorio', 'commit', 'pull request']
+    }
+    
+    for org, mentions in org_mentions.items():
+        if any(mention in content_lower for mention in mentions):
+            expected_domain = f"{org}.com"
+            if expected_domain not in domain_lower and org not in domain_lower:
+                alerts.append(f"Email menciona {org.title()} pero dominio no coincide")
+    
+    # Check for suspicious TLDs with legitimate brands
+    suspicious_tlds = ['.tk', '.ml', '.ga', '.cf', '.top', '.click', '.download', '.stream']
+    if any(tld in domain_lower for tld in suspicious_tlds):
+        alerts.append(f"TLD sospechoso detectado: {domain_lower}")
+    
+    # Check for homograph attacks (similar-looking characters)
+    if any(char in domain_lower for char in ['а', 'о', 'р', 'е', 'х', 'с']):  # Cyrillic chars
+        alerts.append("Posibles caracteres homógrafos (Cyrillic) detectados")
+    
+    return alerts
+
+def analyze_display_name_spoofing(sender: str) -> Dict[str, Any]:
+    """
+    Analyze display name spoofing patterns.
+    Returns dictionary with spoofing analysis results.
+    """
+    import re
+    
+    result = {
+        'spoofing_detected': False,
+        'indicators': [],
+        'display_name': '',
+        'email_address': '',
+        'mismatch_severity': 'low'
+    }
+    
+    # Extract display name and email address
+    display_match = re.match(r'([^<]+)<([^>]+)>', sender.strip())
+    if display_match:
+        result['display_name'] = display_match.group(1).strip()
+        result['email_address'] = display_match.group(2).strip()
+    else:
+        result['email_address'] = sender.strip()
+        return result
+    
+    display_name = result['display_name'].lower()
+    email_address = result['email_address'].lower()
+    
+    # Extract domain from email
+    domain_match = re.search(r'@([\w.-]+)', email_address)
+    email_domain = domain_match.group(1) if domain_match else ""
+    
+    # Common spoofed organizations
+    spoofed_orgs = {
+        'paypal': ['paypal.com'],
+        'amazon': ['amazon.com', 'amazon.es'],
+        'netflix': ['netflix.com'],
+        'microsoft': ['microsoft.com', 'outlook.com', 'hotmail.com'],
+        'google': ['google.com', 'gmail.com'],
+        'apple': ['apple.com', 'icloud.com'],
+        'facebook': ['facebook.com', 'meta.com'],
+        'ebay': ['ebay.com'],
+        'linkedin': ['linkedin.com'],
+        'twitter': ['twitter.com', 'x.com'],
+        'instagram': ['instagram.com'],
+        'spotify': ['spotify.com'],
+        'adobe': ['adobe.com'],
+        'dropbox': ['dropbox.com'],
+        'github': ['github.com'],
+        'zoom': ['zoom.us']
+    }
+    
+    # Check for organization spoofing
+    for org, legitimate_domains in spoofed_orgs.items():
+        org_variations = [org, f"{org} security", f"{org} support", f"{org} team", f"{org} notification"]
+        
+        if any(variation in display_name for variation in org_variations):
+            if not any(domain in email_domain for domain in legitimate_domains):
+                result['spoofing_detected'] = True
+                result['indicators'].append(f"Display name menciona {org.title()} pero email no es de dominio oficial")
+                result['mismatch_severity'] = 'high'
+    
+    # Check for suspicious keywords in display name
+    suspicious_keywords = [
+        'security', 'support', 'team', 'notification', 'alert', 'verification',
+        'account', 'billing', 'payment', 'suspended', 'expired', 'urgent'
+    ]
+    
+    if any(keyword in display_name for keyword in suspicious_keywords):
+        generic_domains = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com']
+        if any(domain in email_domain for domain in generic_domains):
+            result['spoofing_detected'] = True
+            result['indicators'].append("Nombre corporativo desde dominio personal/gratuito")
+            result['mismatch_severity'] = 'medium'
+    
+    # Check for impersonation patterns
+    if result['display_name'] and result['email_address']:
+        # If display name looks corporate but email is personal
+        corporate_indicators = ['inc', 'ltd', 'corp', 'company', 'team', 'support', 'security']
+        if any(indicator in display_name for indicator in corporate_indicators):
+            if email_domain in ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com']:
+                result['spoofing_detected'] = True
+                result['indicators'].append("Display name corporativo con email personal")
+    
+    return result
+
 @app.post("/analyze/gmail", response_model=EmlAnalysisResponse)
 async def analyze_gmail_email(request: GmailAnalysisRequest) -> EmlAnalysisResponse:
     """Analyze email from Gmail addon integration."""
@@ -173,32 +325,89 @@ async def analyze_gmail_email(request: GmailAnalysisRequest) -> EmlAnalysisRespo
         from anthropic import AsyncAnthropic
         client = AsyncAnthropic(api_key=claude_api_key)
         
-        # Create improved analysis prompt with spam differentiation
+        # Advanced security analysis
+        import re
+        sender_lower = request.sender.lower().strip()
+        domain_match = re.search(r'@([\w.-]+)', sender_lower)
+        sender_domain = domain_match.group(1) if domain_match else "unknown"
+        
+        # Analyze potential security threats
+        typosquatting_analysis = detect_typosquatting(sender_domain, request.email_body + " " + request.subject)
+        spoofing_analysis = analyze_display_name_spoofing(request.sender)
+        
+        # Check for trusted domains first
+        trusted_domains = [
+            "@gmail.com", "@outlook.com", "@hotmail.com", "@yahoo.com",
+            "@apple.com", "@microsoft.com", "@google.com", "@amazon.com",
+            "@paypal.com", "@ebay.com", "@linkedin.com", "@facebook.com",
+            "@twitter.com", "@instagram.com", "@netflix.com", "@spotify.com",
+            "@adobe.com", "@dropbox.com", "@salesforce.com", "@zoom.us",
+            "@github.com", "@stackoverflow.com", "@reddit.com"
+        ]
+        
+        is_trusted_domain = any(domain in sender_lower for domain in trusted_domains)
+        
+        # Create improved analysis prompt with spam differentiation and security alerts
         analysis_prompt = f"""
-Eres un experto en ciberseguridad que ayuda a identificar diferentes tipos de emails. Analiza este correo y diferencia claramente entre:
+Eres un analista de ciberseguridad experto que identifica ataques de phishing usando técnicas avanzadas. Analiza este correo aplicando metodologías profesionales:
 
-TIPOS DE EMAIL:
-- SEGURO: Correo legítimo de organizaciones reales
-- SPAM: Correo comercial no deseado pero no malicioso (ofertas, promociones, etc.)
-- SOSPECHOSO: Posible intento de phishing o fraude pero sin certeza completa
-- PHISHING: Claramente malicioso, intenta robar datos o dinero
+🎯 CLASIFICACIONES EXACTAS:
+- SEGURO: Email legítimo sin intenciones maliciosas
+- SPAM: Publicidad comercial molesta pero NO peligrosa
+- SOSPECHOSO: Posible phishing que requiere verificación adicional  
+- PHISHING: Definitivamente malicioso, intenta robar datos/dinero/credenciales
 
-CORREO A ANALIZAR:
-De: {request.sender}
+📧 EMAIL A ANALIZAR:
+Remitente completo: {request.sender}
+Dominio del remitente: {sender_domain}
 Asunto: {request.subject}
-Contenido: {request.email_body[:1500]}
-Adjuntos: {len(request.attachments)}
+Contenido: {request.email_body[:1200]}
+Archivos adjuntos: {len(request.attachments)}
+Dominio conocido: {'SÍ' if is_trusted_domain else 'NO'}
 
-Analiza estos criterios específicos:
-1. ¿Es de una organización real y reconocible?
-2. ¿Pide información personal, passwords o dinero?
-3. ¿Tiene urgencia sospechosa o amenazas?
-4. ¿Los enlaces van a dominios legítimos?
-5. ¿Es solo publicidad comercial?
+ALERTAS DE SEGURIDAD DETECTADAS:
+Typosquatting: {'; '.join(typosquatting_analysis) if typosquatting_analysis else 'No detectado'}
+Display Name Spoofing: {'DETECTADO - ' + '; '.join(spoofing_analysis['indicators']) if spoofing_analysis['spoofing_detected'] else 'No detectado'}
 
-Responde de manera conversacional explicando tu razonamiento.
+🔍 TÉCNICAS DE ANÁLISIS PROFESIONAL:
 
-IMPORTANTE: Termina con "VEREDICTO: [SEGURO/SPAM/SOSPECHOSO/PHISHING]"
+1. **COHERENCIA DOMINIO-CONTENIDO:**
+   - ¿El dominio del remitente coincide con la organización mencionada en el email?
+   - Ejemplo: Email de "Netflix" desde @netflix.com = OK | desde @gmail.com = SOSPECHOSO
+
+2. **DETECCIÓN DE TYPOSQUATTING:**
+   - ¿El dominio es similar a uno legítimo pero con variaciones?
+   - Ejemplos: paypaI.com (I en lugar de l), netfl1x.com, arnazon.com
+
+3. **DISPLAY NAME SPOOFING:**
+   - ¿Hay inconsistencia entre el nombre mostrado y el email real?
+   - Ejemplo: "PayPal Security" <atacante@gmail.com>
+
+4. **ANÁLISIS DE CONTENIDO:**
+   - ¿Solicita credenciales, información personal o dinero?
+   - ¿Usa urgencia artificial, amenazas o presión psicológica?
+   - ¿Promete ofertas irreales o premios?
+
+5. **TÉCNICAS DE INGENIERÍA SOCIAL:**
+   - ¿Crea falsa sensación de urgencia?
+   - ¿Amenaza con cerrar cuentas o consecuencias?
+   - ¿Pide "verificar" o "confirmar" datos?
+
+6. **INDICADORES TÉCNICOS:**
+   - ¿Los enlaces van a dominios diferentes al remitente?
+   - ¿Hay archivos adjuntos sospechosos?
+   - ¿El formato o idioma es inconsistente?
+
+⚖️ PROCESO DE ANÁLISIS:
+Evalúa cada técnica paso a paso y determina la coherencia general del email.
+
+⚠️ CRITERIOS DE DECISIÓN:
+- PHISHING: Incoherencia clara entre dominio y contenido + solicita datos sensibles
+- SOSPECHOSO: Algunas inconsistencias pero no evidencia definitiva
+- SPAM: Solo publicidad comercial sin solicitar datos personales
+- SEGURO: Coherencia total entre remitente, dominio y contenido
+
+Finaliza con: "CLASIFICACIÓN FINAL: [SEGURO/SPAM/SOSPECHOSO/PHISHING]"
 """
         
         response = await client.messages.create(
@@ -212,36 +421,37 @@ IMPORTANTE: Termina con "VEREDICTO: [SEGURO/SPAM/SOSPECHOSO/PHISHING]"
         # Extract classification with improved categorization
         analysis_lower = analysis_text.lower()
         
-        if "veredicto: phishing" in analysis_lower:
+        # Look for Claude's final classification first
+        if "clasificación final: phishing" in analysis_lower:
             classification = "phishing"
-            risk_score = 85
-            category_explanation = "Intento de fraude malicioso"
+            risk_score = 78
+            category_explanation = "Intento de fraude malicioso confirmado"
             recommendations = [
                 "🚨 NO hagas clic en ningún enlace de este correo",
                 "🗑️ Elimina este mensaje inmediatamente",
                 "📞 Reporta este intento de fraude a tu empresa/banco"
             ]
-        elif "veredicto: sospechoso" in analysis_lower:
+        elif "clasificación final: sospechoso" in analysis_lower:
             classification = "suspicious"
-            risk_score = 60
+            risk_score = 55
             category_explanation = "Posible phishing que requiere verificación"
             recommendations = [
                 "🔍 Verifica la identidad del remitente por otro medio",
                 "⚠️ No proporciones información personal hasta confirmar",
                 "📞 Contacta directamente a la organización si es importante"
             ]
-        elif "veredicto: spam" in analysis_lower:
+        elif "clasificación final: spam" in analysis_lower:
             classification = "spam"
-            risk_score = 35
+            risk_score = 25
             category_explanation = "Correo comercial no deseado pero no malicioso"
             recommendations = [
                 "📧 Puedes marcar como spam o eliminar",
                 "🚫 Usa la opción 'Darse de baja' si es de empresa conocida",
                 "🛡️ No es peligroso, solo molesto"
             ]
-        elif "veredicto: seguro" in analysis_lower:
+        elif "clasificación final: seguro" in analysis_lower:
             classification = "safe"
-            risk_score = 15
+            risk_score = 12
             category_explanation = "Correo legítimo y confiable"
             recommendations = [
                 "✅ Este correo parece legítimo y seguro",
@@ -249,42 +459,33 @@ IMPORTANTE: Termina con "VEREDICTO: [SEGURO/SPAM/SOSPECHOSO/PHISHING]"
                 "🛡️ Mantente siempre alerta con futuros correos"
             ]
         else:
-            # Improved fallback logic
-            if any(word in analysis_lower for word in ["phishing", "fraude", "estafa", "robar", "malicioso"]):
+            # Advanced security analysis fallback
+            if any(phrase in analysis_lower for phrase in ["definitivamente malicioso", "claramente phishing", "intento de fraude", "robar credenciales", "dominio sospechoso", "typosquatting", "display name spoofing"]):
                 classification = "phishing"
-                risk_score = 80
-                category_explanation = "Detectado como fraude"
+                risk_score = 75
+                category_explanation = "Detectado como fraude por IA"
                 recommendations = [
                     "🚨 NO hagas clic en ningún enlace",
                     "🗑️ Elimina este mensaje",
                     "📞 Reporta este intento de fraude"
                 ]
-            elif any(word in analysis_lower for word in ["spam", "publicidad", "comercial", "promoción", "oferta"]):
+            elif any(word in analysis_lower for word in ["solo publicidad", "marketing comercial", "promoción legítima"]):
                 classification = "spam"
-                risk_score = 30
-                category_explanation = "Correo comercial no deseado"
+                risk_score = 22
+                category_explanation = "Correo comercial identificado"
                 recommendations = [
                     "📧 Marca como spam",
                     "🚫 Darse de baja si es legítimo",
                     "🛡️ No es peligroso"
                 ]
-            elif any(word in analysis_lower for word in ["cuidado", "precaución", "sospechoso", "dudoso", "verificar"]):
+            else:
                 classification = "suspicious"
-                risk_score = 55
+                risk_score = 50
                 category_explanation = "Requiere verificación adicional"
                 recommendations = [
                     "🔍 Verifica el remitente",
                     "⚠️ No proporciones información",
                     "📞 Contacta directamente si es necesario"
-                ]
-            else:
-                classification = "safe"
-                risk_score = 20
-                category_explanation = "Sin señales de peligro detectadas"
-                recommendations = [
-                    "✅ Correo aparentemente seguro",
-                    "👍 Procede con normalidad",
-                    "🛡️ Mantente alerta siempre"
                 ]
             
         return EmlAnalysisResponse(
@@ -294,7 +495,11 @@ IMPORTANTE: Termina con "VEREDICTO: [SEGURO/SPAM/SOSPECHOSO/PHISHING]"
             recommendations=recommendations,
             category_explanation=category_explanation,
             technical_details={
-                "ai_model": "advanced-security-ai",
+                "ai_model": "claude-security-analyst",
+                "sender_domain": sender_domain,
+                "typosquatting_alerts": typosquatting_analysis,
+                "spoofing_analysis": spoofing_analysis,
+                "sender_domain": sender_domain,
                 "analysis_time": int(time.time()),
                 "sender": request.sender,
                 "attachments_count": len(request.attachments)
@@ -373,31 +578,80 @@ async def analyze_eml_file(file: UploadFile = File(...)) -> EmlAnalysisResponse:
         from anthropic import AsyncAnthropic
         client = AsyncAnthropic(api_key=claude_api_key)
         
+        # Advanced security analysis
+        import re
+        sender_lower = sender.lower().strip()
+        domain_match = re.search(r'@([\w.-]+)', sender_lower)
+        sender_domain = domain_match.group(1) if domain_match else "unknown"
+        
+        # Analyze potential security threats
+        typosquatting_analysis = detect_typosquatting(sender_domain, body_text + " " + subject)
+        spoofing_analysis = analyze_display_name_spoofing(sender)
+        
+        # Extract display name if present
+        display_name_match = re.match(r'([^<]+)<', sender)
+        display_name = display_name_match.group(1).strip() if display_name_match else ""
+        
         analysis_prompt = f"""
-Eres un especialista en seguridad digital que clasifica emails con precisión. Diferencia claramente entre:
+Eres un analista de ciberseguridad experto que identifica ataques de phishing usando técnicas avanzadas de análisis. Analiza este email aplicando metodologías profesionales:
 
-CATEGORÍAS:
-- SEGURO: Correo legítimo y confiable
-- SPAM: Publicidad comercial molesta pero no peligrosa  
-- SOSPECHOSO: Posible phishing que necesita verificación
-- PHISHING: Claramente malicioso, busca robar datos/dinero
+🎯 CLASIFICACIONES EXACTAS:
+- SEGURO: Email legítimo sin intenciones maliciosas
+- SPAM: Publicidad comercial molesta pero NO peligrosa
+- SOSPECHOSO: Posible phishing que requiere verificación adicional
+- PHISHING: Definitivamente malicioso, intenta robar datos/dinero/credenciales
 
-EMAIL RECIBIDO:
-De: {sender}
+📧 EMAIL A ANALIZAR:
+Remitente completo: {sender}
+Dominio del remitente: {sender_domain}
+Nombre mostrado: "{display_name}"
 Asunto: {subject}
 Contenido: {body_text[:1200]}
 Archivos adjuntos: {attachment_count}
 
-Evalúa específicamente:
-1. ¿Es de una organización real y reconocible?
-2. ¿Solicita datos personales, contraseñas o dinero?
-3. ¿Usa urgencia artificial o amenazas?
-4. ¿Es solo publicidad comercial sin intenciones maliciosas?
-5. ¿Los enlaces parecen legítimos?
+ALERTAS DE SEGURIDAD DETECTADAS:
+Typosquatting: {'; '.join(typosquatting_analysis) if typosquatting_analysis else 'No detectado'}
+Display Name Spoofing: {'DETECTADO - ' + '; '.join(spoofing_analysis['indicators']) if spoofing_analysis['spoofing_detected'] else 'No detectado'}
 
-Explica tu razonamiento de forma conversacional.
+🔍 TÉCNICAS DE ANÁLISIS PROFESIONAL:
 
-IMPORTANTE: Termina con "VEREDICTO: [SEGURO/SPAM/SOSPECHOSO/PHISHING]"
+1. **COHERENCIA DOMINIO-CONTENIDO:**
+   - ¿El dominio del remitente coincide con la organización mencionada en el email?
+   - Ejemplo: Email de "Netflix" desde @netflix.com = OK | desde @gmail.com = SOSPECHOSO
+
+2. **DETECCIÓN DE TYPOSQUATTING:**
+   - ¿El dominio es similar a uno legítimo pero con variaciones?
+   - Ejemplos: paypaI.com (I en lugar de l), netfl1x.com, arnazon.com
+
+3. **DISPLAY NAME SPOOFING:**
+   - ¿Hay inconsistencia entre el nombre mostrado y el email real?
+   - Ejemplo: "PayPal Security" <atacante@gmail.com>
+
+4. **ANÁLISIS DE CONTENIDO:**
+   - ¿Solicita credenciales, información personal o dinero?
+   - ¿Usa urgencia artificial, amenazas o presión psicológica?
+   - ¿Promete ofertas irreales o premios?
+
+5. **TÉCNICAS DE INGENIERÍA SOCIAL:**
+   - ¿Crea falsa sensación de urgencia?
+   - ¿Amenaza con cerrar cuentas o consecuencias?
+   - ¿Pide "verificar" o "confirmar" datos?
+
+6. **INDICADORES TÉCNICOS:**
+   - ¿Los enlaces van a dominios diferentes al remitente?
+   - ¿Hay archivos adjuntos sospechosos?
+   - ¿El formato o idioma es inconsistente?
+
+⚖️ PROCESO DE ANÁLISIS:
+Evalúa cada técnica paso a paso y determina la coherencia general del email.
+
+⚠️ CRITERIOS DE DECISIÓN:
+- PHISHING: Incoherencia clara entre dominio y contenido + solicita datos sensibles
+- SOSPECHOSO: Algunas inconsistencias pero no evidencia definitiva
+- SPAM: Solo publicidad comercial sin solicitar datos personales
+- SEGURO: Coherencia total entre remitente, dominio y contenido
+
+Finaliza con: "CLASIFICACIÓN FINAL: [SEGURO/SPAM/SOSPECHOSO/PHISHING]"
 """
         
         response = await client.messages.create(
@@ -412,47 +666,92 @@ IMPORTANTE: Termina con "VEREDICTO: [SEGURO/SPAM/SOSPECHOSO/PHISHING]"
         analysis_lower = analysis_text.lower()
         
         # Look for final classification
-        if "clasificación final: malicioso" in analysis_lower:
+        if "clasificación final: phishing" in analysis_lower:
             classification = "phishing"
-            risk_score = 85
+            risk_score = 78
+            category_explanation = "Intento de fraude malicioso confirmado"
+            recommendations = [
+                "🚨 NO hagas clic en ningún enlace de este correo",
+                "🗑️ Elimina este mensaje inmediatamente",
+                "📞 Reporta este intento de fraude"
+            ]
         elif "clasificación final: sospechoso" in analysis_lower:
             classification = "suspicious"
-            risk_score = 60
+            risk_score = 55
+            category_explanation = "Posible phishing que requiere verificación"
+            recommendations = [
+                "🔍 Verifica la identidad del remitente por otro medio",
+                "⚠️ No proporciones información personal hasta confirmar",
+                "📞 Contacta directamente a la organización si es importante"
+            ]
+        elif "clasificación final: spam" in analysis_lower:
+            classification = "spam"
+            risk_score = 25
+            category_explanation = "Correo comercial no deseado pero no malicioso"
+            recommendations = [
+                "📧 Puedes marcar como spam o eliminar",
+                "🚫 Usa la opción 'Darse de baja' si es de empresa conocida",
+                "🛡️ No es peligroso, solo molesto"
+            ]
         elif "clasificación final: seguro" in analysis_lower:
             classification = "safe"
-            risk_score = 15
+            risk_score = 12
+            category_explanation = "Correo legítimo y confiable"
+            recommendations = [
+                "✅ Este correo parece legítimo y seguro",
+                "👍 Puedes proceder con normalidad",
+                "🛡️ Mantente siempre alerta con futuros correos"
+            ]
         else:
-            # Fallback analysis if Claude doesn't follow format
-            if any(word in analysis_lower for word in ["es malicioso", "claramente phishing", "definitivamente fraude"]):
+            # Advanced security analysis fallback
+            if any(phrase in analysis_lower for phrase in ["definitivamente malicioso", "claramente phishing", "intento de fraude", "robar credenciales", "dominio sospechoso", "typosquatting", "display name spoofing"]):
                 classification = "phishing"
-                risk_score = 80
-            elif any(word in analysis_lower for word in ["presenta riesgos", "indicadores preocupantes", "recomiendo precaución"]):
-                classification = "suspicious"
-                risk_score = 55
-            elif any(word in analysis_lower for word in ["es legítimo", "no presenta riesgos", "correo seguro"]):
-                classification = "safe"
-                risk_score = 20
+                risk_score = 75
+                category_explanation = "Detectado como fraude por IA"
+                recommendations = [
+                    "🚨 NO hagas clic en ningún enlace",
+                    "🗑️ Elimina este mensaje",
+                    "📞 Reporta este intento de fraude"
+                ]
+            elif any(word in analysis_lower for word in ["solo publicidad", "marketing comercial", "promoción legítima"]):
+                classification = "spam"
+                risk_score = 22
+                category_explanation = "Correo comercial identificado"
+                recommendations = [
+                    "📧 Marca como spam",
+                    "🚫 Darse de baja si es legítimo",
+                    "🛡️ No es peligroso"
+                ]
             else:
                 # Conservative default
                 classification = "suspicious"
                 risk_score = 50
+                category_explanation = "Requiere verificación adicional"
+                recommendations = [
+                    "🔍 Verifica el remitente",
+                    "⚠️ No proporciones información",
+                    "📞 Contacta directamente si es necesario"
+                ]
             
         return EmlAnalysisResponse(
             classification=classification,
             risk_score=risk_score,
             analysis=analysis_text,
-            recommendations=[
-                "Verificar autenticidad del remitente",
-                "No hacer clic en enlaces hasta confirmar legitimidad", 
-                "Reportar si confirma que es phishing"
-            ],
-            category_explanation="Análisis pendiente - usar clasificación actualizada",
+            recommendations=recommendations,
+            category_explanation=category_explanation,
             technical_details={
-                "ai_model": "advanced-security-ai",
+                "ai_model": "claude-security-analyst",
+                "sender_domain": sender_domain,
+                "typosquatting_alerts": typosquatting_analysis,
+                "spoofing_analysis": spoofing_analysis,
+                "sender_domain": sender_domain,
                 "file_size": len(content),
                 "sender": sender,
                 "subject": subject,
                 "attachments": attachment_count,
+                "sender_domain": sender_domain,
+                "typosquatting_alerts": typosquatting_analysis,
+                "spoofing_analysis": spoofing_analysis,
                 "analysis_time": int(time.time())
             }
         )
